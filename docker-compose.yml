@@ -1,0 +1,73 @@
+# Раздел, в котором описываются запускаемые сервисы
+services:
+  # Имя сервиса
+  gitlab:
+    # Docker-образ
+    image: gitlab/gitlab-ce:latest
+    # Имя контейнера
+    container_name: gitlab
+    # Перезапускать всегда, кроме ручной остановки
+    restart: unless-stopped
+    # Имя хоста внутри контейнера
+    hostname: ${GITLAB_HOSTNAME:-localhost}
+    # Размер /dev/shm для корректной работы GitLab
+    shm_size: "256m"
+    # Переменные окружения для контейнера
+    environment:
+      # Блок конфигурации Omnibus GitLab
+      GITLAB_OMNIBUS_CONFIG: |
+        # Внешний URL GitLab по HTTPS
+        external_url '${GITLAB_EXTERNAL_URL:-https://localhost:8443}'
+        # Включаем HTTPS на nginx внутри контейнера
+        nginx['listen_port'] = 443
+        # Явно включаем HTTPS-режим для nginx
+        nginx['listen_https'] = true
+        # Перенаправляем HTTP на HTTPS
+        nginx['redirect_http_to_https'] = true
+        # Путь к сертификату внутри контейнера (монтируется из ./certs)
+        nginx['ssl_certificate'] = "/etc/gitlab/ssl/gitlab.crt"
+        # Путь к приватному ключу внутри контейнера (монтируется из ./certs)
+        nginx['ssl_certificate_key'] = "/etc/gitlab/ssl/gitlab.key"
+        # Отключаем встроенный Let's Encrypt (используем самоподписанный сертификат)
+        letsencrypt['enable'] = false
+        # Внешний SSH-порт для Git-операций
+        gitlab_rails['gitlab_shell_ssh_port'] = ${GITLAB_SSH_PORT:-2222}
+    # Проброс портов с хоста в контейнер
+    ports:
+      # HTTP: порт хоста -> 80 внутри контейнера (для редиректа на HTTPS)
+      - "${GITLAB_HTTP_PORT:-8080}:80"
+      # HTTPS: порт хоста -> 443 внутри контейнера
+      - "${GITLAB_HTTPS_PORT:-8443}:443"
+      # SSH: порт хоста -> 22 внутри контейнера
+      - "${GITLAB_SSH_PORT:-2222}:22"
+    # Монтирование томов и локальных директорий для сохранения данных
+    volumes:
+      # Том для конфигурации GitLab
+      - gitlab_config:/etc/gitlab
+      # Том для логов GitLab
+      - gitlab_logs:/var/log/gitlab
+      # Том для данных GitLab (репозитории, БД и т.д.)
+      - gitlab_data:/var/opt/gitlab
+      # Локальная папка с сертификатами
+      - ./certs:/etc/gitlab/ssl:ro
+    # Проверка состояния контейнера
+    healthcheck:
+      # Команда проверки доступности health endpoint по HTTPS
+      test: ["CMD", "curl", "-fk", "https://localhost/-/health"]
+      # Интервал между проверками
+      interval: 30s
+      # Таймаут одной проверки
+      timeout: 10s
+      # Количество попыток до статуса unhealthy
+      retries: 10
+      # Период ожидания перед началом проверок (долгий старт GitLab)
+      start_period: 300s
+
+# Объявление именованных томов
+volumes:
+  # Том для хранения конфигурации
+  gitlab_config:
+  # Том для хранения логов
+  gitlab_logs:
+  # Том для хранения данных
+  gitlab_data:
